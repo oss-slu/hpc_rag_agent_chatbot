@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     # The embedding model is not decided yet, so these are empty by default.
     embedding_model: str = ""
     embedding_base_url: str = ""
+    embedding_api_key: str = ""
+    # Must match the chunks.embedding vector column.
+    embedding_dimensions: int = 1024
     cors_origins: list[str] = []
 
 

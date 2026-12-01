@@ -2,7 +2,7 @@ import pytest
 
 from slu_hpc_rag import db
 
-MIGRATIONS = ["0001_documents.sql", "0002_answers.sql"]
+MIGRATIONS = ["0001_documents.sql", "0002_answers.sql", "0003_document_metadata.sql"]
 
 
 def test_migrations_are_ordered_and_named():
@@ -15,6 +15,28 @@ def test_migrations_are_ordered_and_named():
 def test_migrate_is_idempotent(database_url):
     assert db.migrate(database_url) == MIGRATIONS
     assert db.migrate(database_url) == []
+
+
+@pytest.mark.db
+def test_migrate_upgrades_a_database_that_has_older_migrations(database_url, monkeypatch):
+    import psycopg
+
+    everything = db.migration_files()
+    monkeypatch.setattr(db, "migration_files", lambda: everything[:2])
+    assert db.migrate(database_url) == MIGRATIONS[:2]
+    with psycopg.connect(database_url) as conn:
+        conn.execute(
+            "INSERT INTO documents (slug, entry_url) VALUES ('guide', 'https://example.edu')"
+        )
+
+    monkeypatch.setattr(db, "migration_files", lambda: everything)
+    assert db.migrate(database_url) == ["0003_document_metadata.sql"]
+    with psycopg.connect(database_url) as conn:
+        row = conn.execute("SELECT slug, title, source, retrieved_at FROM documents").fetchone()
+        assert row == ("guide", None, None, None)  # existing rows survive
+        conn.execute("UPDATE documents SET title = 'A', source = 'libra', retrieved_at = now()")
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute("UPDATE documents SET source = 'web'")
 
 
 @pytest.mark.db

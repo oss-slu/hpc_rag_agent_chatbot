@@ -10,10 +10,10 @@ answer from.
 
 ## How it works
 
-1. **Ingest.** A job fetches the SLU documentation page, splits it into
-   sections, embeds them, and stores them in Postgres with pgvector. The page's
-   URL changes with every update, so documents are keyed by a fixed name and
-   the job re-indexes only when the content actually changes.
+1. **Ingest.** `make refresh` reads a snapshot of the documentation (one
+   Markdown file per page), splits the pages into sections, embeds them, and
+   rebuilds the index in Postgres with pgvector. Documents are keyed by a fixed
+   name, not their URL, which can change with every update.
 2. **Retrieve.** Questions are matched against the stored sections using both
    vector similarity and Postgres full-text search, which catches exact terms
    like partition names and `sbatch` flags.
@@ -42,6 +42,31 @@ make serve      # http://localhost:8000/docs
 endpoint, or `ANTHROPIC_API_KEY` when `CHAT_MODEL` is an `anthropic:` model.
 
 Run `make` on its own to see every command.
+
+### Build the search index
+
+Set `EMBEDDING_MODEL` (and `EMBEDDING_BASE_URL`, plus `EMBEDDING_API_KEY` if
+the server needs one) in `.env`, then point `make refresh` at a snapshot
+folder. Snapshots live under `data/`, which is never committed.
+
+```sh
+uv run python -m slu_hpc_rag.ingest.chunking --dry-run data/snapshots/<date>   # counts only
+make refresh SNAPSHOT=data/snapshots/<date>
+```
+
+```text
+pages:  … (libra …, slurm …)
+chunks: …
+model:  <EMBEDDING_MODEL> (1024 dimensions)
+time:   …s
+```
+
+Each refresh is a full rebuild. Every chunk is embedded first; only then are
+all rows replaced, in one transaction, so if anything fails the old index is
+left as it was. Vectors that don't have exactly `EMBEDDING_DIMENSIONS` numbers
+are refused, and so is a database with pending migrations (run `make migrate`).
+Pages with no text (only headings or links) are still recorded, without chunks,
+and listed in a warning; a snapshot with no text at all is refused.
 
 ## Chat UI
 
@@ -94,8 +119,10 @@ Settings come from environment variables or `.env`. See
 | `LLM_API_KEY`       | none; only for an OpenAI-compatible server that needs a key |
 | `CORS_ORIGINS`      | none (CORS disabled)             |
 | `TEMPERATURE`       | none (provider default; Claude Sonnet 5.5+ accepts no other value) |
-| `EMBEDDING_MODEL`   | none (not decided yet). The name the server knows it by |
+| `EMBEDDING_MODEL`   | none (not decided yet; required by `make refresh`). The name the server knows it by |
 | `EMBEDDING_BASE_URL`| none (OpenAI's API); the OpenAI-compatible embeddings server's URL |
+| `EMBEDDING_API_KEY` | none; only for a server that needs a key |
+| `EMBEDDING_DIMENSIONS` | `1024`; always sent as `dimensions` and checked on every vector. Must match the database's vector column |
 
 Local data (`data/`, `eval/data/`, `eval/results/`) is git-ignored; never
 commit documentation snapshots or evaluation questions.

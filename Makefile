@@ -1,5 +1,5 @@
 # Run `make` with no target to list commands.
-.PHONY: list setup check fmt test test-all db db-stop migrate serve ui ui-fake image up down
+.PHONY: list setup check fmt test test-all db db-stop migrate refresh serve ui ui-fake image up down
 
 list:
 	@awk -F':.*# ' '/^[a-z-]+:.*# /{printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -30,6 +30,10 @@ db-stop: # stop the database container
 
 migrate: # apply database migrations
 	uv run slu-hpc-rag-migrate
+
+refresh: # rebuild the search index: make refresh SNAPSHOT=<snapshot folder>
+	@if [ -z "$(SNAPSHOT)" ]; then echo "usage: make refresh SNAPSHOT=<snapshot folder>" >&2; exit 2; fi
+	uv run slu-hpc-rag-refresh "$(SNAPSHOT)"
 
 serve: # run the API with auto-reload on :8000
 	uv run uvicorn slu_hpc_rag.main:app --reload

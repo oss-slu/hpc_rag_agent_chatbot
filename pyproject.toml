@@ -16,12 +16,14 @@ dependencies = [
     "langchain-openai~=1.7.2",
     "langchain-text-splitters~=1.1.3",
     "langgraph~=1.2.14",
+    "openai>=3.58",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.4",
 ]
 
 [project.scripts]
 slu-hpc-rag-migrate = "slu_hpc_rag.db:main"
+slu-hpc-rag-refresh = "slu_hpc_rag.ingest.refresh:main"
 
 [dependency-groups]
 dev = [

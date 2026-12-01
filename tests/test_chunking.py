@@ -24,6 +24,7 @@ def test_header_parsing(pages):
     assert set(pages) == {"how-to-submit-job", "reference-queues", "reference-long-script"}
     job = pages["how-to-submit-job"]
     assert job.url == "https://example.edu/how-to/submit-job/"
+    assert job.retrieved == "2026-09-30T12:00:00Z"
 
 
 def test_title_comes_from_first_h1(pages):

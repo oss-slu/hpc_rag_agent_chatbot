@@ -8,7 +8,8 @@ def test_defaults_are_safe():
     assert s.chat_model == "anthropic:claude-sonnet-5-5"
     assert s.llm_base_url == "" and s.llm_api_key == ""
     # The embedding model is not decided yet.
-    assert s.embedding_model == "" and s.embedding_base_url == ""
+    assert s.embedding_model == "" and s.embedding_base_url == "" and s.embedding_api_key == ""
+    assert s.embedding_dimensions == 1024  # matches the chunks.embedding column
 
 
 def test_env_overrides(monkeypatch):
@@ -21,9 +22,11 @@ def test_deployment_settings_from_env(monkeypatch):
     monkeypatch.setenv("LLM_BASE_URL", "http://localhost:8001/v1")
     monkeypatch.setenv("EMBEDDING_MODEL", "openai:embedder")
     monkeypatch.setenv("EMBEDDING_BASE_URL", "http://localhost:8002/v1")
+    monkeypatch.setenv("EMBEDDING_DIMENSIONS", "768")
     s = get_settings()
     assert (s.chat_model, s.llm_base_url) == ("openai:served-model", "http://localhost:8001/v1")
     assert (s.embedding_model, s.embedding_base_url) == (
         "openai:embedder",
         "http://localhost:8002/v1",
     )
+    assert s.embedding_dimensions == 768

@@ -1,7 +1,9 @@
+import hashlib
 import json
 import os
 import re
 from dataclasses import replace
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -9,6 +11,7 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk
 from langchain_core.messages.tool import tool_call_chunk
 from langchain_core.outputs import ChatGenerationChunk
+from openai import OpenAIError
 
 from slu_hpc_rag.answers import AnswerRecord, Rating
 from slu_hpc_rag.config import Settings, get_settings
@@ -26,6 +29,8 @@ SETTINGS_ENV = (
     "OPENAI_BASE_URL",
     "EMBEDDING_MODEL",
     "EMBEDDING_BASE_URL",
+    "EMBEDDING_API_KEY",
+    "EMBEDDING_DIMENSIONS",
 )
 
 # Tests never read a developer's .env or exported settings. Done at import so
@@ -71,6 +76,51 @@ def database_url():
     with psycopg.connect(url, autocommit=True) as conn:
         conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
     return url
+
+
+def fake_vector(text: str, dimensions: int) -> list[float]:
+    """A made-up embedding that depends only on the text (exact in float4, so it round-trips)."""
+    digest = hashlib.sha256(text.encode()).digest()
+    return [(digest[i % len(digest)] + 1) / 256 for i in range(dimensions)]
+
+
+class FakeEmbeddingClient:
+    """Offline stand-in for ``openai.OpenAI`` that answers embeddings requests.
+
+    Replies come back in reverse order (the API doesn't promise order). From
+    request number ``bad_call`` on, it either fails or (with ``wrong_size``)
+    ignores ``dimensions``, as a proxy that drops the parameter would.
+    """
+
+    def __init__(self, bad_call: int | None = None, wrong_size: int | None = None) -> None:
+        self.embeddings = self
+        self.calls: list[dict] = []
+        self.bad_call = bad_call
+        self.wrong_size = wrong_size
+
+    def create(self, *, model, input, dimensions, encoding_format):
+        self.calls.append(
+            {
+                "model": model,
+                "input": list(input),
+                "dimensions": dimensions,
+                "encoding_format": encoding_format,
+            }
+        )
+        size = dimensions
+        if self.bad_call is not None and len(self.calls) >= self.bad_call:
+            if not self.wrong_size:
+                raise OpenAIError("the embedding server went away")
+            size = self.wrong_size
+        data = [
+            SimpleNamespace(index=i, embedding=fake_vector(text, size))
+            for i, text in enumerate(input)
+        ]
+        return SimpleNamespace(data=data[::-1])
+
+
+def fake_embed(texts) -> list[list[float]]:
+    return [fake_vector(text, 1024) for text in texts]
 
 
 class ScriptedModel(GenericFakeChatModel):
