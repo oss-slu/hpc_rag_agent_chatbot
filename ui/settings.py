@@ -10,7 +10,7 @@ APP_SUBTITLE = "Libra HPC Assistant"
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
 FAKE_API = os.environ.get("FAKE_API") == "1"
 
-MAX_QUESTION_LENGTH = 4000  # same limit as the API
+MAX_QUESTION_LENGTH = 16000  # same limit as the API (room for pasted job scripts)
 CHAT_TITLE_LENGTH = 40  # the sidebar shows this much of a chat's first question
 
 # Example questions on the welcome screen, each with an icon. Clicking one asks it.

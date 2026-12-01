@@ -9,11 +9,20 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql://hpc:hpc@localhost:5432/hpc_rag"
+    # "openai:<model>" for an OpenAI-compatible server at LLM_BASE_URL (like the
+    # dev gateway), or an anthropic: model.
     chat_model: str = "anthropic:claude-sonnet-5-5"
+    # Empty for Claude; the OpenAI-compatible endpoint otherwise.
+    llm_base_url: str = ""
+    # Key for an OpenAI-compatible endpoint that needs one. Claude uses ANTHROPIC_API_KEY.
+    llm_api_key: str = ""
     # Unset: the provider default. Claude Sonnet 5.5 and newer reject any other
-    # value; set it only for models that accept it (e.g. vLLM in deployment).
+    # value; set it only for models that accept it.
     temperature: float | None = None
     anthropic_api_key: str | None = None
+    # The embedding model is not decided yet, so these are empty by default.
+    embedding_model: str = ""
+    embedding_base_url: str = ""
     cors_origins: list[str] = []
 
 

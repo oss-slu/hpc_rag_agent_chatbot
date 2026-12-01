@@ -17,8 +17,11 @@ answer from.
 2. **Retrieve.** Questions are matched against the stored sections using both
    vector similarity and Postgres full-text search, which catches exact terms
    like partition names and `sbatch` flags.
-3. **Answer.** A Claude model answers from the retrieved sections only, cites
-   their URLs, and says so when the docs don't cover a question.
+3. **Answer.** A chat model answers from the retrieved sections only, cites
+   their URLs, and says so when the docs don't cover a question. Development
+   uses the team's OpenAI-compatible gateway; any other OpenAI-compatible
+   server, or Claude's API, also works. `CHAT_MODEL` and `LLM_BASE_URL` pick
+   the model.
 
 ## Quick start
 
@@ -30,9 +33,13 @@ make test       # run unit tests (no API key or database needed)
 
 make db         # start Postgres + pgvector
 make migrate    # create the tables
-cp .env.example .env   # add your ANTHROPIC_API_KEY
+cp .env.example .env   # set the chat model (see below)
 make serve      # http://localhost:8000/docs
 ```
+
+`make serve` needs the chat model settings in `.env`: `CHAT_MODEL` and
+`LLM_BASE_URL` (plus `LLM_API_KEY` if needed) for any OpenAI-compatible
+endpoint, or `ANTHROPIC_API_KEY` when `CHAT_MODEL` is an `anthropic:` model.
 
 Run `make` on its own to see every command.
 
@@ -53,7 +60,7 @@ Open http://localhost:8501. To build the image: `docker build -f ui/Dockerfile .
 | Method | Path        | Request                                         | Response |
 |--------|-------------|-------------------------------------------------|----------|
 | GET    | `/health`   |                                                 | `{"status": "ok", "version": ...}` |
-| POST   | `/ask`      | `{"question": "..."}`                           | `text/event-stream` (below) |
+| POST   | `/ask`      | `{"question": "..."}` (up to 16,000 characters) | `text/event-stream` (below); 422 invalid input |
 | POST   | `/feedback` | `{"answer_id": "...", "rating": 1 \| -1, "comment": "..."}` (comment optional) | 204; 404 unknown id; 422 invalid input |
 
 `/ask` streams server-sent events, one `data: <json>` line each:
@@ -80,11 +87,18 @@ Settings come from environment variables or `.env`. See
 
 | Variable            | Default                          |
 |---------------------|----------------------------------|
-| `ANTHROPIC_API_KEY` | none (required to answer questions) |
+| `ANTHROPIC_API_KEY` | none (required for Claude models) |
 | `DATABASE_URL`      | `postgresql://hpc:hpc@localhost:5432/hpc_rag` |
-| `CHAT_MODEL`        | `anthropic:claude-sonnet-5-5`    |
+| `CHAT_MODEL`        | `anthropic:claude-sonnet-5-5`; `openai:<model>` for an OpenAI-compatible server |
+| `LLM_BASE_URL`      | none; the OpenAI-compatible server's URL for `openai:` models (an error with Claude) |
+| `LLM_API_KEY`       | none; only for an OpenAI-compatible server that needs a key |
 | `CORS_ORIGINS`      | none (CORS disabled)             |
 | `TEMPERATURE`       | none (provider default; Claude Sonnet 5.5+ accepts no other value) |
+| `EMBEDDING_MODEL`   | none (not decided yet). The name the server knows it by |
+| `EMBEDDING_BASE_URL`| none (OpenAI's API); the OpenAI-compatible embeddings server's URL |
+
+Local data (`data/`, `eval/data/`, `eval/results/`) is git-ignored; never
+commit documentation snapshots or evaluation questions.
 
 ## Contributing
 

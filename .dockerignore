@@ -8,3 +8,5 @@ docs
 .coverage
 .pytest_cache
 .ruff_cache
+data/
+eval/

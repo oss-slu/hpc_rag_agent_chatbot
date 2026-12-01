@@ -11,7 +11,29 @@ from langchain_core.messages.tool import tool_call_chunk
 from langchain_core.outputs import ChatGenerationChunk
 
 from slu_hpc_rag.answers import AnswerRecord, Rating
-from slu_hpc_rag.config import get_settings
+from slu_hpc_rag.config import Settings, get_settings
+
+# Settings that a developer's shell may export.
+SETTINGS_ENV = (
+    "DATABASE_URL",
+    "CHAT_MODEL",
+    "LLM_BASE_URL",
+    "LLM_API_KEY",
+    "CORS_ORIGINS",
+    "TEMPERATURE",
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "EMBEDDING_MODEL",
+    "EMBEDDING_BASE_URL",
+)
+
+# Tests never read a developer's .env or exported settings. Done at import so
+# module-level Settings() in test files (built before any fixture runs) are
+# isolated too.
+Settings.model_config["env_file"] = None
+for _var in SETTINGS_ENV:
+    os.environ.pop(_var, None)
 
 
 class MemoryAnswerStore:
@@ -97,7 +119,7 @@ def scripted_model():
 def isolated_settings(monkeypatch):
     """Keep tests independent of a developer's real .env and environment."""
     monkeypatch.chdir("/")
-    for var in ("DATABASE_URL", "CHAT_MODEL", "CORS_ORIGINS", "TEMPERATURE", "ANTHROPIC_API_KEY"):
+    for var in SETTINGS_ENV:  # in case a test or import set one
         monkeypatch.delenv(var, raising=False)
     get_settings.cache_clear()
     yield
