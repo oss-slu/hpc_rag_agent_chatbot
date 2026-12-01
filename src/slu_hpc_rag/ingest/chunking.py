@@ -20,9 +20,7 @@ MAX_TOKENS = 800  # per chunk, heading path included
 OVERLAP_TOKENS = 100  # text repeated from the end of the previous chunk
 LIBRA_HOST = "docs.libra.slu.edu"
 
-_HEADER = re.compile(
-    r"^<!--[ \t]*Source:[ \t]*([^\s|]+)[ \t]*\|[ \t]*Retrieved:[ \t]*([^>]*?)[ \t]*-->"
-)
+_HEADER = re.compile(r"^<!--[ \t]*Source:[ \t]*([^\s|]+)[ \t]*\|[ \t]*Retrieved:([^>]*)-->")
 _HEADING = re.compile(r"^(#{1,6})[ \t]+([^ \t].*)$")  # group 2 is stripped by callers
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _FENCE_CLOSE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
@@ -97,7 +95,7 @@ def load_snapshot(path: str | Path) -> list[Page]:
         if slug in pages:
             raise ValueError(f"{file}: another file already has the slug {slug!r}")
         title = _title(text) or slug
-        pages[slug] = Page(slug, url, title, source_for(url), text, match.group(2))
+        pages[slug] = Page(slug, url, title, source_for(url), text, match.group(2).strip())
     return list(pages.values())
 
 
