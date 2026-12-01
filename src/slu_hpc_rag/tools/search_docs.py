@@ -4,8 +4,8 @@ The model gets numbered results to read and cite; the artifact is every
 result as ``chunk.model_dump()`` (see ``contracts``), from which the API lists
 each page once, in first-seen order. Numbers continue across the searches for
 one question, so ``[n]`` is always the n-th source the API lists. That relies
-on the agent running its tool calls one at a time, so every earlier search is
-already in the agent's state.
+on the agent running one tool call per turn (``agent.OneToolCallPerTurn``),
+so every earlier search is already in the agent's state.
 """
 
 from collections.abc import Sequence

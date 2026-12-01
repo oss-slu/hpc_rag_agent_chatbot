@@ -13,14 +13,14 @@ from langchain_core.messages import AIMessage, ToolMessage
 from pydantic import BaseModel, Field
 
 from slu_hpc_rag import __version__
-from slu_hpc_rag.agent import build_agent, build_model, message_text
+from slu_hpc_rag.agent import GAVE_UP_NODE, SEARCH_TOOL, build_agent, build_model, message_text
 from slu_hpc_rag.answers import AnswerRecord, AnswerStore, PostgresAnswerStore
+from slu_hpc_rag.citations import SourcesFilter, cited_sources, without_uncited_sources
 from slu_hpc_rag.config import get_settings
 from slu_hpc_rag.stream import done, error, token
+from slu_hpc_rag.tools.search_docs import search_docs
 
 log = logging.getLogger(__name__)
-
-SEARCH_TOOL = "search_docs"
 
 
 class Question(BaseModel):
@@ -34,7 +34,7 @@ class Feedback(BaseModel):
 
 
 class _Run:
-    """What the agent did while answering: the final text, tool calls and cited sources."""
+    """What the agent did while answering: the final text, tool calls and every page searched."""
 
     def __init__(self) -> None:
         self.answer = ""
@@ -115,12 +115,12 @@ def create_app(agent=None, store: AnswerStore | None = None) -> FastAPI:
 
     def get_agent():
         if state["agent"] is None:
-            state["agent"] = build_agent(build_model(settings))
+            state["agent"] = build_agent(build_model(settings), [search_docs])
         return state["agent"]
 
     async def answer_events(question: str) -> AsyncIterator[str]:
         started = time.perf_counter()
-        run, answer = _Run(), _AnswerFilter()
+        run, answer, listing = _Run(), _AnswerFilter(), SourcesFilter()
         try:
             stream = get_agent().astream(
                 {"messages": [{"role": "user", "content": question}]},
@@ -136,16 +136,22 @@ def create_app(agent=None, store: AnswerStore | None = None) -> FastAPI:
                             run.add(message)
                             if node == "model" and isinstance(message, AIMessage):
                                 texts.append(answer.turn_ended(message))
+                            elif node == GAVE_UP_NODE and isinstance(message, AIMessage):
+                                # GAVE_UP comes from middleware, not the model's stream.
+                                texts.append(message_text(message.content))
                 for text in texts:
-                    if text:
+                    if text := listing.feed(text):
                         yield token(text)
+            if text := listing.end():
+                yield token(text)
+            sources = cited_sources(run.answer, run.sources)
             answer_id = await answers.save(
                 AnswerRecord(
                     question=question,
-                    answer=run.answer,
+                    answer=without_uncited_sources(run.answer),
                     model=settings.chat_model,
                     latency_ms=round((time.perf_counter() - started) * 1000),
-                    sources=run.sources,
+                    sources=sources,
                     tool_calls=run.tool_calls,
                 )
             )
@@ -153,7 +159,7 @@ def create_app(agent=None, store: AnswerStore | None = None) -> FastAPI:
             log.exception("answering failed")
             yield error()
             return
-        yield done(answer_id, run.sources)
+        yield done(answer_id, sources)
 
     @app.get("/health")
     def health() -> dict[str, str]:

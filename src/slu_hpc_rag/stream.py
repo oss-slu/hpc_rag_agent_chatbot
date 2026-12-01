@@ -3,8 +3,11 @@
 Each event is one ``data: <json>`` line followed by a blank line:
 
     data: {"type": "token", "text": "Use "}
-    data: {"type": "done", "answer_id": "...", "sources": [{"title", "url"}], "findings": []}
+    data: {"type": "done", "answer_id": "...", "sources": [...], "findings": []}
     data: {"type": "error", "message": "The assistant is unavailable."}
+
+Each source is ``{"title", "url", "number"}``: a page the answer cites, and
+the ``[n]`` it cites it by.
 
 ``token`` events come while the answer is written. A stream ends with exactly
 one ``done``, or with one ``error`` instead.

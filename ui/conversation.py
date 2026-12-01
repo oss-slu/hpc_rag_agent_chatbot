@@ -18,10 +18,13 @@ def chat_bubble(role: str):
     return st.chat_message(role, avatar=LOGO if role == "assistant" else None)
 
 
-def show_sources(sources: list[dict[str, str]]) -> None:
-    """Numbered links to the pages the answer came from."""
+def show_sources(sources: list[dict]) -> None:
+    """Links to the pages the answer came from, numbered as the answer cites them."""
     if sources:
-        links = "\n".join(f"{i}. [{s['title']}]({s['url']})" for i, s in enumerate(sources, 1))
+        # "5\." so Markdown doesn't renumber the list 1, 2, 3.
+        links = "  \n".join(
+            f"{s.get('number', i)}\\. [{s['title']}]({s['url']})" for i, s in enumerate(sources, 1)
+        )
         st.markdown("**Sources**\n\n" + links)
 
 

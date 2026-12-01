@@ -1,9 +1,15 @@
 import json
 import re
 
+from conftest import MemoryAnswerStore, ScriptedModel
+from fastapi.testclient import TestClient
+from langchain.agents import create_agent
+from langchain.agents.middleware import ToolCallLimitMiddleware
 from langchain.tools import ToolRuntime
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from slu_hpc_rag.agent import OneToolCallPerTurn, build_agent
+from slu_hpc_rag.api import create_app
 from slu_hpc_rag.contracts import Chunk
 from slu_hpc_rag.tools import search_docs as tool_module
 from slu_hpc_rag.tools.search_docs import NO_RESULTS, format_results, label, search_docs
@@ -187,3 +193,87 @@ def test_numbering_starts_over_for_a_new_question(monkeypatch):
         (1, "https://example.edu/gpus/"),
         (2, "https://example.edu/storage/"),
     ]
+
+
+def ask(monkeypatch, *replies: AIMessage) -> tuple[dict, list[str], list[str]]:
+    """Ask through the API with the real tool over a fake search.
+
+    Returns the ``done`` event, every tool result the model read, and the
+    queries searched.
+    """
+    asked = fake_search(monkeypatch)
+    read: list[str] = []
+    generate = ScriptedModel._generate
+
+    def reading(self, messages, *args, **kwargs):
+        read[:] = [m.content for m in messages if isinstance(m, ToolMessage)]
+        return generate(self, messages, *args, **kwargs)
+
+    monkeypatch.setattr(ScriptedModel, "_generate", reading)
+    agent = build_agent(ScriptedModel(messages=iter(replies)), [search_docs])
+    client = TestClient(create_app(agent=agent, store=MemoryAnswerStore()))
+    with client.stream("POST", "/ask", json={"question": "How do I submit a GPU job?"}) as resp:
+        events = [json.loads(line[len("data: ") :]) for line in resp.iter_lines() if line]
+    return events[-1], read, asked
+
+
+def assert_citations_match(done: dict, tool_results: list[str]) -> None:
+    urls = {s["number"]: s["url"] for s in done["sources"]}
+    assert len(urls) == len(set(urls.values()))
+    cited = [label for text in tool_results for label in labels(text)]
+    assert cited
+    for n, url in cited:
+        assert urls[n] == url
+
+
+def test_api_sources_match_numbers_across_searches(monkeypatch):
+    done, tool_results, _ = ask(
+        monkeypatch,
+        searching("c1", "submit"),
+        searching("c2", "gpus"),
+        AIMessage(content="Use sbatch [1] and --gres [2]; scratch is [3]."),
+    )
+    assert done["type"] == "done"
+    assert done["sources"] == [
+        {"title": "Batch", "url": "https://example.edu/batch/", "number": 1},
+        {"title": "Gpus", "url": "https://example.edu/gpus/", "number": 2},
+        {"title": "Storage", "url": "https://example.edu/storage/", "number": 3},
+    ]
+    assert len(tool_results) == 2
+    assert_citations_match(done, tool_results)
+
+
+def test_duplicate_call_ids_in_one_turn_run_one_search(monkeypatch):
+    done, tool_results, asked = ask(
+        monkeypatch,
+        searching("same", "submit", "gpus", same_id=True),
+        searching("next", "gpus"),
+        AIMessage(content="Use sbatch [1] and --gres [2]; scratch is [3]."),
+    )
+    assert asked == ["submit", "gpus"]
+    assert len(tool_results) == 2
+    assert [s["url"] for s in done["sources"]] == [
+        "https://example.edu/batch/",
+        "https://example.edu/gpus/",
+        "https://example.edu/storage/",
+    ]
+    assert_citations_match(done, tool_results)
+
+
+def test_many_calls_in_one_turn_count_once_against_a_call_limit(monkeypatch):
+    asked = fake_search(monkeypatch)
+    five = searching("c", "submit", "gpus", "a", "b", "c")
+    limit = ToolCallLimitMiddleware(run_limit=3, exit_behavior="continue")
+    model = ScriptedModel(messages=iter([five, AIMessage(content="Use sbatch [1].")]))
+    agent = create_agent(model, [search_docs], middleware=[OneToolCallPerTurn(), limit])
+    counts, tool_messages = [], []
+    question = {"messages": [{"role": "user", "content": "How do I submit?"}]}
+    for update in agent.stream(question, stream_mode="updates"):
+        for node, data in update.items():
+            if data and "run_tool_call_count" in data:
+                counts.append(data["run_tool_call_count"])
+            if node == "tools":
+                tool_messages += data["messages"]
+    assert asked == ["submit"]
+    assert counts == [{"__all__": 1}]
+    assert [(m.tool_call_id, m.status) for m in tool_messages] == [("c-0", "success")]

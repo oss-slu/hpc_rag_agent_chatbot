@@ -50,6 +50,20 @@ def test_clicking_a_card_asks_it_in_a_new_chat(app):
     assert len(app.get("feedback")) == 1  # 👍/👎 under the answer
 
 
+def test_sources_keep_the_numbers_the_answer_cites(monkeypatch):
+    shown = []
+    monkeypatch.setattr(conversation.st, "markdown", shown.append)
+    conversation.show_sources(
+        [
+            {"title": "A", "url": "https://example.edu/a", "number": 5},
+            {"title": "B", "url": "https://example.edu/b"},
+        ]
+    )
+    assert shown == [
+        "**Sources**\n\n5\\. [A](https://example.edu/a)  \n2\\. [B](https://example.edu/b)"
+    ]
+
+
 def test_follow_ups_stay_in_the_same_chat(app):
     app.chat_input[0].set_value("How do I submit a batch job?").run()
     app.chat_input[0].set_value("And how long can it run?").run()

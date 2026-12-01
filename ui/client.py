@@ -28,7 +28,7 @@ class Answer:
 
     text: str = ""
     answer_id: str | None = None
-    sources: list[dict[str, str]] = field(default_factory=list)
+    sources: list[dict] = field(default_factory=list)
     findings: list[dict] = field(default_factory=list)
     error: str | None = None
 

@@ -128,10 +128,14 @@ class ScriptedModel(GenericFakeChatModel):
     """Offline stand-in for a chat model that replies from a fixed script.
 
     Streams like the real providers: string content word by word (vLLM),
-    list content one block at a time (Claude), then any tool calls.
+    list content one block at a time (Claude), then any tool calls. Records
+    the ``tool_choice`` each model call was bound with.
     """
 
-    def bind_tools(self, tools, **kwargs):
+    tool_choices: list = []
+
+    def bind_tools(self, tools, tool_choice=None, **kwargs):
+        self.tool_choices.append(tool_choice)
         return self
 
     def _stream(self, messages, stop=None, run_manager=None, **kwargs):

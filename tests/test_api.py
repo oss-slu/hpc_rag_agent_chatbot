@@ -6,17 +6,22 @@ import psycopg
 import pytest
 from conftest import MemoryAnswerStore, ScriptedModel, calls_tool
 from fastapi.testclient import TestClient
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
 
 from slu_hpc_rag import db
-from slu_hpc_rag.agent import build_agent
+from slu_hpc_rag.agent import GAVE_UP, build_agent
 from slu_hpc_rag.answers import AnswerRecord, PostgresAnswerStore
 from slu_hpc_rag.api import create_app
+from slu_hpc_rag.contracts import Chunk
+from slu_hpc_rag.tools import search_docs as docs_tool
 from ui.settings import MAX_QUESTION_LENGTH
 
 BATCH = {"title": "Batch jobs", "url": "https://example.edu/batch"}
 GPU = {"title": "GPU jobs", "url": "https://example.edu/gpu"}
+BATCH_1, GPU_2 = {**BATCH, "number": 1}, {**GPU, "number": 2}  # as the API sends them
 
 
 @tool(response_format="content_and_artifact")
@@ -57,7 +62,7 @@ def test_health():
     assert body["status"] == "ok"
 
 
-LONG = "Submit batch jobs with sbatch [1]. " + "Request only the time and memory you need. " * 8
+LONG = "Submit batch jobs with sbatch [1] and GPU jobs the same way [2]. " + "Ask for less. " * 30
 SHORT = "Use sbatch [1]."
 
 
@@ -74,13 +79,13 @@ def test_ask_streams_tokens_then_done():
     assert "".join(e["text"] for e in evs if e["type"] == "token") == LONG
 
     done = evs[-1]
-    assert done["sources"] == [BATCH, GPU]  # de-duplicated, in order
+    assert done["sources"] == [BATCH_1, GPU_2]  # de-duplicated, numbered as cited
     assert done["findings"] == []
 
     saved = store.answers[UUID(done["answer_id"])]
     assert saved.question == "How do I submit a job?"
     assert saved.answer == LONG
-    assert saved.sources == [BATCH, GPU]
+    assert saved.sources == [BATCH_1, GPU_2]
     assert saved.tool_calls == [{"name": "search_docs", "args": {"query": "submit"}}]
     assert saved.model == "anthropic:claude-sonnet-5-5"
     assert saved.latency_ms >= 0
@@ -228,6 +233,148 @@ def test_cors_allows_configured_origin(monkeypatch):
     assert resp.headers["access-control-allow-origin"] == "https://hpc.slu.edu"
 
 
+STUB = Chunk(
+    url="https://example.edu/batch/",
+    title="Batch jobs",
+    heading="Batch jobs > Submit",
+    source="libra",
+    body="Batch jobs > Submit\n\nSubmit with sbatch.",
+    score=0.5,
+)
+CITED = "Submit with `sbatch` [1].\n\nSources\n[1] Batch jobs: https://example.edu/batch/"
+BLOCKED = "Tool call limit exceeded"  # start of the limit's error ToolMessage
+
+
+def searching(n: int) -> AIMessage:
+    call = {"name": "search_docs", "args": {"query": f"query {n}"}, "id": f"s{n}"}
+    return AIMessage(content="", tool_calls=[call])
+
+
+def docs_app(monkeypatch, *replies: str | AIMessage, store=None):
+    """An app with the real agent and search_docs over a stub search.
+
+    Returns the client, the model (to see what it was bound with) and the
+    queries searched.
+    """
+    asked: list[str] = []
+    monkeypatch.setattr(docs_tool, "search", lambda q: asked.append(q) or [STUB])
+    script = (r if isinstance(r, AIMessage) else AIMessage(content=r) for r in replies)
+    model = ScriptedModel(messages=iter(script))
+    agent = build_agent(model, [docs_tool.search_docs])
+    client = TestClient(create_app(agent=agent, store=store or MemoryAnswerStore()))
+    return client, model, asked
+
+
+def answer_of(evs: list[dict]) -> str:
+    return "".join(e["text"] for e in evs if e["type"] == "token")
+
+
+def test_question_is_answered_from_a_search(monkeypatch):
+    store = MemoryAnswerStore()
+    client, model, asked = docs_app(monkeypatch, searching(1), CITED, store=store)
+    _, evs = ask(client)
+    assert asked == ["query 1"]
+    assert answer_of(evs) == CITED
+    assert "https://example.edu/batch/" in answer_of(evs)
+    assert evs[-1]["sources"] == [
+        {"title": "Batch jobs", "url": "https://example.edu/batch/", "number": 1}
+    ]
+    assert model.tool_choices == ["search_docs", None]  # only the first call is forced
+    assert store.answers[UUID(evs[-1]["answer_id"])].answer == CITED
+
+
+def test_searches_stop_at_three_and_the_model_still_answers(monkeypatch):
+    store = MemoryAnswerStore()
+    replies = [searching(n) for n in range(1, 5)]
+    client, model, asked = docs_app(monkeypatch, *replies, CITED, store=store)
+    _, evs = ask(client)
+    assert asked == ["query 1", "query 2", "query 3"]  # the 4th was blocked
+    assert answer_of(evs) == CITED
+    assert evs[-1]["type"] == "done"
+    assert BLOCKED not in json.dumps(evs)
+    saved = store.answers[UUID(evs[-1]["answer_id"])]
+    assert saved.answer == CITED
+    assert len(saved.tool_calls) == 4
+
+
+def endless_searching():
+    return [searching(n) for n in range(1, 20)]
+
+
+def test_a_model_that_never_answers_gets_the_fixed_reply(monkeypatch):
+    store = MemoryAnswerStore()
+    client, model, asked = docs_app(monkeypatch, *endless_searching(), store=store)
+    _, evs = ask(client)
+    assert answer_of(evs) == GAVE_UP
+    assert [e["type"] for e in evs] == ["token", "done"]
+    assert evs[-1]["sources"] == []  # it cites nothing
+    assert asked == ["query 1", "query 2", "query 3"]
+    assert len(model.tool_choices) == 5  # model calls
+    assert BLOCKED not in json.dumps(evs)
+    assert store.answers[UUID(evs[-1]["answer_id"])].answer == GAVE_UP
+
+
+NOT_FOUND = (
+    "I couldn't find how many GPUs one user can have in the documentation. "
+    "Please contact SLU Research Computing; they can tell you the current limit "
+    "and whether it can be raised for your project."
+)
+
+
+def test_an_answer_that_cites_nothing_gets_no_sources(monkeypatch):
+    store = MemoryAnswerStore()
+    listed = NOT_FOUND + "\n\n**Sources:**\n[1] Batch jobs: https://example.edu/batch/"
+    client, _, _ = docs_app(monkeypatch, searching(1), listed, store=store)
+    _, evs = ask(client)
+    assert answer_of(evs) == NOT_FOUND  # the model's list is dropped too
+    assert evs[-1]["sources"] == []
+    saved = store.answers[UUID(evs[-1]["answer_id"])]
+    assert (saved.answer, saved.sources) == (NOT_FOUND, [])
+
+
+@pytest.mark.parametrize(
+    ("answer", "sources"),
+    [("Use sbatch [1].", [BATCH_1]), ("Use --gres [2].", [GPU_2]), ("Use sbatch.", [])],
+)
+def test_sources_are_the_pages_cited_with_their_numbers(answer, sources):
+    store = MemoryAnswerStore()
+    _, evs = ask(app_with(calls_tool("search_docs", query="q"), answer, store=store))
+    assert evs[-1]["sources"] == sources
+    assert store.answers[UUID(evs[-1]["answer_id"])].sources == sources
+
+
+class EchoAnswer(AgentMiddleware):
+    """An after_model hook that writes the model's reply back unchanged."""
+
+    def after_model(self, state, runtime):
+        return {"messages": [state["messages"][-1]]}
+
+    async def aafter_model(self, state, runtime):
+        return self.after_model(state, runtime)
+
+
+def test_other_middleware_messages_are_not_streamed_again():
+    model = ScriptedModel(messages=iter([AIMessage(content="Final.")]))
+    agent = create_agent(model, [search_docs], middleware=[EchoAnswer()])
+    client = TestClient(create_app(agent=agent, store=MemoryAnswerStore()))
+    _, evs = ask(client)
+    assert answer_of(evs) == "Final."
+    assert evs[-1]["type"] == "done"
+
+
+@pytest.mark.db
+def test_the_fixed_reply_is_logged(monkeypatch, database_url):
+    db.migrate(database_url)
+    store = PostgresAnswerStore(database_url)
+    client, _, _ = docs_app(monkeypatch, *endless_searching(), store=store)
+    _, evs = ask(client)
+    with psycopg.connect(database_url) as conn:
+        row = conn.execute(
+            "SELECT answer, sources FROM answers WHERE id = %s", (evs[-1]["answer_id"],)
+        ).fetchone()
+    assert row == (GAVE_UP, [])
+
+
 def test_real_agent_is_built_lazily_on_first_question(monkeypatch, scripted_model):
     import slu_hpc_rag.api as api
 
@@ -243,3 +390,14 @@ def test_real_agent_is_built_lazily_on_first_question(monkeypatch, scripted_mode
     _, evs = ask(client, "hi")
     assert [e["type"] for e in evs] == ["token", "done"]
     assert built == ["anthropic:claude-sonnet-5-5"]
+
+
+def test_real_agent_searches_the_docs(monkeypatch, scripted_model):
+    import slu_hpc_rag.api as api
+
+    given = []
+    monkeypatch.setattr(api, "build_model", lambda settings: scripted_model("ok"))
+    monkeypatch.setattr(api, "build_agent", lambda model, tools: given.extend(tools) or object())
+    client = TestClient(api.create_app(store=MemoryAnswerStore()))
+    ask(client, "hi")
+    assert given == [docs_tool.search_docs]  # only search; no job-script checker in v1
