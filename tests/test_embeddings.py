@@ -7,7 +7,7 @@ from openai import OpenAI
 
 from slu_hpc_rag import embeddings
 from slu_hpc_rag.config import Settings
-from slu_hpc_rag.embeddings import EmbeddingError, embed, make_client
+from slu_hpc_rag.embeddings import EmbeddingError, embed, embed_query, make_client
 
 SETTINGS = Settings(embedding_model="fake-embedder")
 TEXTS = [f"chunk {i}" for i in range(7)]
@@ -109,6 +109,33 @@ def test_real_client_sends_an_openai_style_request():
         "dimensions": 1024,
         "encoding_format": "float",
     }
+
+
+def test_query_prefix_goes_on_queries_only():
+    prefix = "Instruct: Find documentation that answers the question\nQuery: "
+    settings = Settings(embedding_model="m", embedding_query_prefix=prefix)
+    client = FakeEmbeddingClient()
+    assert embed_query("How do I submit?", settings=settings, client=client) == fake_vector(
+        prefix + "How do I submit?", 1024
+    )
+    embed(["A document."], settings=settings, client=client)
+    assert [call["input"] for call in client.calls] == [
+        [prefix + "How do I submit?"],
+        ["A document."],
+    ]
+
+
+def test_query_without_prefix_and_with_a_bad_size():
+    client = FakeEmbeddingClient()
+    assert embed_query("q", settings=SETTINGS, client=client) == fake_vector("q", 1024)
+    with pytest.raises(EmbeddingError, match="2560 dimensions"):
+        embed_query("q", settings=SETTINGS, client=FakeEmbeddingClient(1, wrong_size=2560))
+
+
+def test_query_prefix_with_a_newline_can_be_set_in_dotenv(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text('EMBEDDING_QUERY_PREFIX="Instruct: Find docs\\nQuery: "\n')
+    assert Settings(_env_file=env).embedding_query_prefix == "Instruct: Find docs\nQuery: "
 
 
 def test_client_uses_the_embedding_settings():

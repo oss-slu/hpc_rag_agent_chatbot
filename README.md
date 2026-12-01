@@ -68,6 +68,34 @@ are refused, and so is a database with pending migrations (run `make migrate`).
 Pages with no text (only headings or links) are still recorded, without chunks,
 and listed in a warning; a snapshot with no text at all is refused.
 
+### Search
+
+`retrieval.search(query, k=8)` returns the `k` most relevant chunks
+(`contracts.Chunk`), best first. One SQL query runs two searches:
+
+- the 20 chunks nearest the query's embedding (cosine distance, `<=>`), and
+- the 20 best full-text matches (`websearch_to_tsquery`, same `english`
+  configuration as the index), which catch exact flags and names.
+
+The two rankings are merged with reciprocal rank fusion,
+`score = sum(1 / (60 + rank))`, and chunks from the cluster's own docs
+(`source = 'libra'`) are boosted ×1.2. If no chunk matches the words and the
+nearest one has a cosine similarity below 0.3, the result is empty.
+
+The query is embedded with `EMBEDDING_QUERY_PREFIX` in front (documents never
+get it). Qwen3-Embedding, for example, wants an instruction there:
+
+```sh
+EMBEDDING_QUERY_PREFIX="Instruct: Given a question about using an HPC cluster, retrieve documentation passages that answer it\nQuery: "
+```
+
+The agent's `search_docs` tool (`slu_hpc_rag/tools/search_docs.py`) gives the
+model numbered results (`[n] title — heading`, URL, text) and returns each
+result as `chunk.model_dump()`; the API lists each page once as the sources
+shown with the answer. Numbers continue across the searches for one question,
+so `[n]` is always the n-th source. With no results it says
+`No relevant documentation found.`
+
 ## Chat UI
 
 A Streamlit chat page in `ui/` that streams answers from `/ask`, lists the
@@ -122,6 +150,7 @@ Settings come from environment variables or `.env`. See
 | `EMBEDDING_MODEL`   | none (not decided yet; required by `make refresh`). The name the server knows it by |
 | `EMBEDDING_BASE_URL`| none (OpenAI's API); the OpenAI-compatible embeddings server's URL |
 | `EMBEDDING_API_KEY` | none; only for a server that needs a key |
+| `EMBEDDING_QUERY_PREFIX` | none; put in front of search queries only (e.g. Qwen3's `Instruct: …\nQuery: `) |
 | `EMBEDDING_DIMENSIONS` | `1024`; always sent as `dimensions` and checked on every vector. Must match the database's vector column |
 
 Local data (`data/`, `eval/data/`, `eval/results/`) is git-ignored; never
