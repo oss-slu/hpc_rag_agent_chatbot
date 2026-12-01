@@ -13,6 +13,7 @@ from slu_hpc_rag import db
 from slu_hpc_rag.agent import build_agent
 from slu_hpc_rag.answers import AnswerRecord, PostgresAnswerStore
 from slu_hpc_rag.api import create_app
+from ui.settings import MAX_QUESTION_LENGTH
 
 BATCH = {"title": "Batch jobs", "url": "https://example.edu/batch"}
 GPU = {"title": "GPU jobs", "url": "https://example.edu/gpu"}
@@ -118,6 +119,25 @@ def test_text_before_a_tool_call_is_not_streamed():
 def test_ask_rejects_empty_question():
     client = TestClient(create_app(agent=object()))
     assert client.post("/ask", json={"question": ""}).status_code == 422
+
+
+def test_ask_accepts_a_long_question():
+    resp, evs = ask(app_with(SHORT), "x" * 10_000)  # e.g. a pasted job script
+    assert resp.status_code == 200
+    assert evs[-1]["type"] == "done"
+
+
+def test_ask_rejects_a_question_over_16000_characters():
+    client = TestClient(create_app(agent=object()))
+    assert client.post("/ask", json={"question": "x" * 16_001}).status_code == 422
+    assert client.post("/ask", json={"question": "x" * 20_000}).status_code == 422
+
+
+def test_chat_box_allows_exactly_what_the_api_accepts():
+    resp, _ = ask(app_with(SHORT), "x" * MAX_QUESTION_LENGTH)
+    assert resp.status_code == 200
+    too_long = {"question": "x" * (MAX_QUESTION_LENGTH + 1)}
+    assert TestClient(create_app(agent=object())).post("/ask", json=too_long).status_code == 422
 
 
 @pytest.mark.parametrize(

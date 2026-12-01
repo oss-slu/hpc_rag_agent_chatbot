@@ -1,7 +1,9 @@
+import pytest
 from langchain_core.messages import AIMessage
 
+from slu_hpc_rag import agent
 from slu_hpc_rag.agent import SYSTEM_PROMPT, answer_text, build_agent, build_model
-from slu_hpc_rag.config import Settings
+from slu_hpc_rag.config import Settings, get_settings
 
 
 def test_agent_answers_with_offline_model(scripted_model):
@@ -32,3 +34,64 @@ def test_build_model_sends_temperature_only_when_set():
         chat_model="anthropic:claude-haiku-4-5", anthropic_api_key="x", temperature=0.2
     )
     assert build_model(settings).temperature == 0.2
+
+
+def test_build_model_uses_anthropic_endpoint_without_base_url():
+    settings = Settings(chat_model="anthropic:claude-haiku-4-5", llm_api_key="not-for-claude")
+    model = build_model(settings)
+    assert model.anthropic_api_url == "https://api.anthropic.com"
+    assert model.anthropic_api_key.get_secret_value() != "not-for-claude"
+
+
+def test_build_model_points_openai_models_at_llm_base_url():
+    settings = Settings(
+        chat_model="openai:served-model",
+        llm_base_url="http://localhost:8001/v1",
+        llm_api_key="local-key",
+        temperature=0,
+    )
+    model = build_model(settings)
+    assert model.model_name == "served-model"
+    assert model.openai_api_base == "http://localhost:8001/v1"
+    assert model.openai_api_key.get_secret_value() == "local-key"
+    assert model.temperature == 0
+
+
+@pytest.fixture
+def constructed(monkeypatch):
+    """Records every chat model build_model tries to create."""
+    calls = []
+    monkeypatch.setattr(agent, "init_chat_model", lambda *a, **kw: calls.append((a, kw)))
+    return calls
+
+
+def test_claude_with_llm_base_url_is_refused(constructed):
+    # The Anthropic client would send the Anthropic key to that server.
+    settings = Settings(
+        chat_model="anthropic:claude-haiku-4-5",
+        llm_base_url="http://localhost:8001/v1",
+        anthropic_api_key="synthetic-anthropic-key",
+        llm_api_key="synthetic-local-key",
+    )
+    with pytest.raises(ValueError, match="LLM_BASE_URL is only for openai: models"):
+        build_model(settings)
+    assert constructed == []
+
+
+@pytest.mark.parametrize("anthropic_key_in_env", [True, False], ids=["env-key", "no-key"])
+def test_claude_with_llm_base_url_from_env_is_refused(
+    monkeypatch, constructed, anthropic_key_in_env
+):
+    if anthropic_key_in_env:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-anthropic-key")
+    monkeypatch.setenv("LLM_BASE_URL", "http://localhost:8001/v1")
+    with pytest.raises(ValueError, match="unset it to use Claude"):
+        build_model(get_settings())
+    assert constructed == []
+
+
+def test_build_model_needs_no_key_for_a_local_server():
+    settings = Settings(chat_model="openai:served-model", llm_base_url="http://localhost:8001/v1")
+    model = build_model(settings)
+    assert model.openai_api_base == "http://localhost:8001/v1"
+    assert model.temperature is None  # still only sent when configured

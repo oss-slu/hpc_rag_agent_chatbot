@@ -24,7 +24,7 @@ SEARCH_TOOL = "search_docs"
 
 
 class Question(BaseModel):
-    question: str = Field(min_length=1, max_length=4000)
+    question: str = Field(min_length=1, max_length=16000)  # room for pasted job scripts
 
 
 class Feedback(BaseModel):

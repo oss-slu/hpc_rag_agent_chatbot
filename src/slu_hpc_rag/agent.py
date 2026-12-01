@@ -27,13 +27,29 @@ limits, paths or commands.
 
 
 def build_model(settings: Settings) -> BaseChatModel:
-    options: dict = {}
+    """The chat model.
+
+    Development uses the team's gateway. It and any other OpenAI-compatible
+    server use ``openai:<model>``; Claude uses Anthropic's API
+    (``anthropic:<model>``).
+    """
+    if settings.chat_model.startswith("anthropic:") and settings.llm_base_url:
+        # The Anthropic client would send the Anthropic key to that server.
+        raise ValueError("LLM_BASE_URL is only for openai: models; unset it to use Claude.")
+    options: dict = {"base_url": settings.llm_base_url or None}
     if settings.temperature is not None:
         options["temperature"] = settings.temperature
-    # Settings read .env, but the Anthropic client only looks at the real
+    # Settings read .env, but the model clients only look at the real
     # environment, so a key that lives in .env has to be passed explicitly.
-    if settings.anthropic_api_key and settings.chat_model.startswith("anthropic:"):
-        options["api_key"] = settings.anthropic_api_key
+    if settings.chat_model.startswith("anthropic:"):
+        if settings.anthropic_api_key:
+            options["api_key"] = settings.anthropic_api_key
+    elif settings.llm_api_key:
+        options["api_key"] = settings.llm_api_key
+    elif settings.llm_base_url:
+        # The OpenAI client refuses to start without a key, but a local server
+        # that doesn't check keys ignores it.
+        options["api_key"] = "not-needed"
     return init_chat_model(settings.chat_model, **options)
 
 
