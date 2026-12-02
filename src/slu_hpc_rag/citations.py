@@ -20,7 +20,7 @@ CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")  # [1] or [1, 2]
 CODE = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`", re.S)  # skipped, so `a[1]` isn't a citation
 # A line that starts the list: "Sources", "**Sources:**", "## Sources", "Sources: [1] ...".
 # \r? because a CRLF answer has \r before each line end.
-HEADING = re.compile(r"^[ \t#*_]*sources?[ \t*_]*(?::|\r?$)", re.I | re.M)
+HEADING = re.compile(r"^[ \t#*_]*sources?[ \t*_]*(?::|(?:\r?$))", re.I | re.M)
 # One reference in the list: "[1] ..." (or "- [1] ..."), or a line or list item
 # that is nothing but a URL ("<url>" too) or one [title](url) link. Anything
 # else, even a line that contains or ends in a link, is answer text: when in
