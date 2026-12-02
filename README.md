@@ -4,9 +4,9 @@ An assistant that answers questions about Saint Louis University's HPC cluster
 using the cluster's official documentation, and cites the page it got each
 answer from.
 
-> **Status:** early scaffolding. The API runs, but the assistant has no
-> retrieval tools yet, so it can't answer from the documentation. Ingestion
-> and retrieval are coming in follow-up pull requests.
+> **Status:** early. The assistant answers documentation questions from the
+> search index, with citations. It doesn't write or check job scripts yet,
+> and each question is answered on its own (no follow-ups).
 
 ## How it works
 
@@ -102,8 +102,14 @@ The agent's `search_docs` tool (`slu_hpc_rag/tools/search_docs.py`) gives the
 model numbered results (`[n] title — heading`, URL, text) and returns each
 result as `chunk.model_dump()`; the API lists each page once as the sources
 shown with the answer. Numbers continue across the searches for one question,
-so `[n]` is always the n-th source. With no results it says
-`No relevant documentation found.`
+so `[n]` is always the n-th source. The pages an answer cites, sent in `done`,
+are its Sources list. If the model ends its answer with its own list anyway (a
+Sources heading followed only by `[n] …` entries or bare links), that list is
+dropped from the stream and the saved answer. Anything else stays, even right
+after a Sources line, like steps or a sentence with a link in it. With no results it says
+`No relevant documentation found.` The agent must search before it answers,
+runs at most 3 searches per question, and after 5 model calls without an
+answer replies that it couldn't answer and to contact SLU Research Computing.
 
 ## Chat UI
 
@@ -132,6 +138,11 @@ data: {"type": "token", "text": "Use "}          # answer text, repeated while w
 data: {"type": "done", "answer_id": "…", "sources": [{"title": "…", "url": "…"}], "findings": []}
 data: {"type": "error", "message": "The assistant is unavailable."}   # instead of done, on failure
 ```
+
+The event helpers live in `slu_hpc_rag/stream.py`, and the shared types
+(`Chunk` for search results, `Finding` for script-checker results) in
+`slu_hpc_rag/contracts.py`. `stream.fake_stream()` yields a canned answer for
+front-end work.
 
 Every answer is logged in the `answers` table (question, answer, sources, tool
 calls, model, latency and any rating). No usernames or IP addresses are stored.

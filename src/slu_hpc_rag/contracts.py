@@ -7,7 +7,8 @@ needs a review from everyone who uses it.
 - ``Chunk`` is one search result. ``retrieval.search`` returns them, and the
   ``search_docs`` tool returns them as its artifact, each one as
   ``chunk.model_dump()`` (plain dicts, so agent state stays JSON-safe). The API
-  reads ``title`` and ``url`` from those dicts to list an answer's sources.
+  reads ``title`` and ``url`` from those dicts to list an answer's sources,
+  and adds the ``number`` the answer cites each one by.
 - ``Finding`` is one problem the SLURM script checker found.
 """
 
