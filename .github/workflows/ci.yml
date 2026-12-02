@@ -44,6 +44,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
+          version: "0.13.x"  # --no-build with our own (editable) project needs uv 0.13+
       # All dependency groups: the UI tests need Streamlit from the "ui" group.
       # --no-build: install only prebuilt wheels, so no package's setup code runs.
       - run: uv sync --locked --all-groups --no-build

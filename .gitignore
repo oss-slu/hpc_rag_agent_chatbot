@@ -13,6 +13,6 @@ dist/
 # public repo (CI's data-guard job enforces this).
 /data/
 *.zip
-# Personal notes and planning docs stay local
-docs/
-notes/
+# Personal notes and planning docs stay local (top-level folders only)
+/docs/
+/notes/
