@@ -17,7 +17,7 @@ import json
 import time
 from collections.abc import Iterable, Iterator, Sequence
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from slu_hpc_rag.contracts import Finding
 
@@ -63,7 +63,8 @@ class EventParser:
         self._data: list[str] = []
 
     def feed(self, text: str) -> list[dict[str, Any]]:
-        self._buffer += text.replace("\r\n", "\n")
+        # Normalize after joining, so a "\r\n" split across two reads is caught.
+        self._buffer = (self._buffer + text).replace("\r\n", "\n")
         events = []
         *lines, self._buffer = self._buffer.split("\n")
         for line in lines:
@@ -108,4 +109,4 @@ def fake_stream(
         if delay:
             time.sleep(delay)
         yield token(word if i == len(words) - 1 else word + " ")
-    yield done("00000000-0000-0000-0000-000000000000", sources)
+    yield done(uuid4(), sources)

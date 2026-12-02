@@ -58,6 +58,14 @@ def test_parser_handles_an_event_split_across_reads(cut):
     assert events[0]["text"] == "Hello there"
 
 
+@pytest.mark.parametrize("cut", range(1, len(TWO_EVENTS.replace("\n", "\r\n"))))
+def test_parser_handles_crlf_split_at_every_point(cut):
+    raw = TWO_EVENTS.replace("\n", "\r\n")  # the same events with Windows line endings
+    parser = stream.EventParser()
+    events = parser.feed(raw[:cut]) + parser.feed(raw[cut:])
+    assert [e["type"] for e in events] == ["token", "done"]
+
+
 def test_parser_waits_for_the_blank_line_and_ignores_other_fields():
     parser = stream.EventParser()
     assert parser.feed('data: {"type": "token", "text": "a"}\n') == []  # not finished yet
