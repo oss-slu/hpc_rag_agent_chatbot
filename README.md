@@ -84,6 +84,13 @@ The two rankings are merged with reciprocal rank fusion,
 (`source = 'libra'`) are boosted ×1.2. If no chunk matches the words and the
 nearest one has a cosine similarity below 0.3, the result is empty.
 
+The first search in a process checks that the index was built with
+`EMBEDDING_MODEL` (`documents.embedding_model`). If it was built with another
+model, or with more than one, search fails with an error asking you to rebuild
+the index with `make refresh`. An empty index just finds nothing. The check
+runs once per process, so restart the API after changing `EMBEDDING_MODEL`
+(or after rebuilding the index with another model).
+
 The query is embedded with `EMBEDDING_QUERY_PREFIX` in front (documents never
 get it). Qwen3-Embedding, for example, wants an instruction there:
 

@@ -6,6 +6,10 @@ such as flags and partition names. The two rankings are merged with
 reciprocal rank fusion, chunks from the cluster's own docs get a small boost,
 and the best ``k`` are returned. When nothing matches the words and nothing
 is close in meaning, the result is empty rather than a list of poor guesses.
+
+The first search in a process also checks that the index was built with
+EMBEDDING_MODEL: vectors from another model of the same size pass every other
+check, and search would just quietly get worse.
 """
 
 import math
@@ -59,6 +63,9 @@ _NOT_IN_WORD_DASH = re.compile(r"(?<!\w)-|-(?!\w)")
 
 QueryEmbedder = Callable[[str], list[float]]
 
+# (DATABASE_URL, EMBEDDING_MODEL) pairs whose index has been checked.
+_checked_index_models: set[tuple[str, str]] = set()
+
 
 @dataclass(frozen=True)
 class Hit:
@@ -107,10 +114,38 @@ def search(
     }
     if conn is None:
         with psycopg.connect(settings.database_url) as new_conn:
+            check_index_model(new_conn, settings)
             rows = new_conn.execute(_SEARCH, params).fetchall()
     else:
+        check_index_model(conn, settings)
         rows = conn.execute(_SEARCH, params).fetchall()
     return fuse((Hit(*row) for row in rows), k)
+
+
+def check_index_model(conn: psycopg.Connection, settings: Settings) -> None:
+    """Fail unless the index was built with EMBEDDING_MODEL; checked once per process.
+
+    An empty index has nothing to compare yet (search finds nothing), so it is
+    checked again on the next search.
+    """
+    key = (settings.database_url, settings.embedding_model)
+    if key in _checked_index_models:
+        return
+    rows = conn.execute("SELECT DISTINCT embedding_model FROM documents ORDER BY 1").fetchall()
+    models = [model for (model,) in rows]
+    if not models:
+        return
+    if models != [settings.embedding_model]:
+        built = (
+            repr(models[0])
+            if len(models) == 1
+            else f"more than one model ({', '.join(map(repr, models))})"
+        )
+        raise embeddings.EmbeddingError(
+            f"the search index was built with {built}, but queries use "
+            f"EMBEDDING_MODEL={settings.embedding_model!r}; rebuild it with `make refresh`"
+        )
+    _checked_index_models.add(key)
 
 
 def text_query(query: str) -> str:
