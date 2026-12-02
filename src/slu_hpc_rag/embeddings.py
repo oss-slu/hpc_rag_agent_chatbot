@@ -1,10 +1,12 @@
 """Turn text into vectors through an OpenAI-compatible embeddings API.
 
 The model is a setting, not code: EMBEDDING_MODEL is the name the server
-knows it by, at EMBEDDING_BASE_URL (vLLM, a LiteLLM proxy, or OpenAI when
-empty). Every reply is checked against EMBEDDING_DIMENSIONS, because a server
-that ignores the ``dimensions`` parameter returns the model's full size and
-those vectors must never reach the database.
+knows it by, at EMBEDDING_BASE_URL (vLLM, a LiteLLM proxy, or any other
+OpenAI-compatible server). The URL is required: an empty one would make the
+client fall back to OpenAI's API, and the docs must not go there. Every reply
+is checked against EMBEDDING_DIMENSIONS, because a server that ignores the
+``dimensions`` parameter returns the model's full size and those vectors must
+never reach the database.
 """
 
 import math
@@ -50,14 +52,11 @@ def embed(
 
 def make_client(settings: Settings) -> OpenAI:
     """Client for the configured server; the key is passed explicitly since .env isn't exported."""
-    api_key = settings.embedding_api_key or None
-    if api_key is None and settings.embedding_base_url:
-        # The client refuses to start without a key; a local server ignores it.
-        api_key = "not-needed"
-    try:
-        return OpenAI(base_url=settings.embedding_base_url or None, api_key=api_key)
-    except OpenAIError as err:
-        raise EmbeddingError(f"can't create the embeddings client: {err}") from err
+    if not settings.embedding_base_url:
+        raise EmbeddingError("EMBEDDING_BASE_URL is not set; see .env.example.")
+    # The client refuses to start without a key; a local server ignores it.
+    api_key = settings.embedding_api_key or "not-needed"
+    return OpenAI(base_url=settings.embedding_base_url, api_key=api_key)
 
 
 def _checked(

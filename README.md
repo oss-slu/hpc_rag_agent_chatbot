@@ -45,7 +45,7 @@ Run `make` on its own to see every command.
 
 ### Build the search index
 
-Set `EMBEDDING_MODEL` (and `EMBEDDING_BASE_URL`, plus `EMBEDDING_API_KEY` if
+Set `EMBEDDING_MODEL` and `EMBEDDING_BASE_URL` (plus `EMBEDDING_API_KEY` if
 the server needs one) in `.env`, then point `make refresh` at a snapshot
 folder. Snapshots live under `data/`, which is never committed.
 
@@ -66,7 +66,9 @@ all rows replaced, in one transaction, so if anything fails the old index is
 left as it was. Vectors that don't have exactly `EMBEDDING_DIMENSIONS` numbers
 are refused, and so is a database with pending migrations (run `make migrate`).
 Pages with no text (only headings or links) are still recorded, without chunks,
-and listed in a warning; a snapshot with no text at all is refused.
+and listed in a warning; a snapshot with no text at all is refused. If two
+refreshes run at the same time, their database replacements run one after
+the other; embedding can overlap.
 
 ## Chat UI
 
@@ -120,7 +122,7 @@ Settings come from environment variables or `.env`. See
 | `CORS_ORIGINS`      | none (CORS disabled)             |
 | `TEMPERATURE`       | none (provider default; Claude Sonnet 5.5+ accepts no other value) |
 | `EMBEDDING_MODEL`   | none (not decided yet; required by `make refresh`). The name the server knows it by, e.g. `embed` (no `openai:` prefix) |
-| `EMBEDDING_BASE_URL`| none (OpenAI's API); the OpenAI-compatible embeddings server's URL |
+| `EMBEDDING_BASE_URL`| none; the OpenAI-compatible embeddings server's URL. Required by `make refresh` (never falls back to OpenAI's API) |
 | `EMBEDDING_API_KEY` | none; only for a server that needs a key |
 | `EMBEDDING_DIMENSIONS` | `1024`; always sent as `dimensions` and checked on every vector. Must match the database's vector column |
 

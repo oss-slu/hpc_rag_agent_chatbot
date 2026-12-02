@@ -1,9 +1,13 @@
 import shutil
+import threading
+import time
 from pathlib import Path
+from uuid import uuid4
 
 import psycopg
 import pytest
 from conftest import FakeEmbeddingClient, fake_embed
+from psycopg.conninfo import make_conninfo
 
 from slu_hpc_rag import db, embeddings
 from slu_hpc_rag.config import Settings, get_settings
@@ -166,6 +170,57 @@ def test_refresh_replaces_pages_that_are_gone(migrated, tmp_path):
     refresh(bigger, settings=settings_for(migrated), embedder=fake_embed)
     assert len(index(migrated)[0]) == 4
     refresh(SNAPSHOT, settings=settings_for(migrated), embedder=fake_embed)
+    assert len(index(migrated)[0]) == 3
+
+
+REFRESH_LOCK = "SELECT pg_advisory_xact_lock(hashtext('refresh'))"
+# Backends of one test's refreshes (by application_name) waiting for the refresh lock.
+_WAITING_FOR_REFRESH_LOCK = """
+SELECT count(*) FROM pg_locks AS l JOIN pg_stat_activity AS a USING (pid)
+WHERE l.locktype = 'advisory' AND NOT l.granted AND l.objsubid = 1
+  AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtext('refresh')::bigint
+  AND a.application_name = %s
+"""
+
+
+def waiting_for_refresh_lock(database_url, application_name) -> int:
+    with psycopg.connect(database_url) as conn:
+        (count,) = conn.execute(_WAITING_FOR_REFRESH_LOCK, (application_name,)).fetchone()
+    return count
+
+
+@pytest.mark.db
+def test_concurrent_refreshes_wait_their_turn(migrated):
+    # Two `make refresh` runs at once: the second waits for the first instead
+    # of failing with a duplicate key.
+    name = f"refresh-test-{uuid4().hex[:8]}"
+    settings = settings_for(make_conninfo(migrated, application_name=name))
+    errors = []
+
+    def run():
+        try:
+            refresh(SNAPSHOT, settings=settings, embedder=fake_embed)
+        except Exception as err:  # reported below
+            errors.append(err)
+
+    runs = [threading.Thread(target=run, daemon=True) for _ in range(2)]
+    waiting = 0
+    with psycopg.connect(migrated) as holder:
+        try:
+            holder.execute(REFRESH_LOCK)
+            for thread in runs:
+                thread.start()
+            deadline = time.monotonic() + 10
+            while waiting < 2 and time.monotonic() < deadline:
+                time.sleep(0.05)
+                waiting = waiting_for_refresh_lock(migrated, name)
+        finally:
+            holder.rollback()  # releases the lock and lets them go
+    for thread in runs:
+        thread.join(timeout=30)
+    assert not any(thread.is_alive() for thread in runs)
+    assert waiting == 2
+    assert errors == []
     assert len(index(migrated)[0]) == 3
 
 

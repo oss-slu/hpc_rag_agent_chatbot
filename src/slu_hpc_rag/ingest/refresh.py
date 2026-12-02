@@ -79,6 +79,9 @@ def refresh(
         raise EmbeddingError(f"expected {len(chunks)} vectors of {dimensions} dimensions")
 
     with psycopg.connect(settings.database_url, autocommit=True) as conn, conn.transaction():
+        # A second refresh running at the same time waits here for this one to
+        # commit, instead of failing on duplicate keys.
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext('refresh'))")
         _replace_all(conn, pages, retrieved, chunks, vectors, settings.embedding_model)
 
     return Summary(

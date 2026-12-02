@@ -16,7 +16,7 @@ dependencies = [
     "langchain-openai~=1.7.2",
     "langchain-text-splitters~=1.1.3",
     "langgraph~=1.2.14",
-    "openai>=3.58",
+    "openai~=3.59.0",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.4",
 ]
