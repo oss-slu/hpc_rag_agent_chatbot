@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from slu_hpc_rag import __version__
 from slu_hpc_rag.agent import GAVE_UP_NODE, SEARCH_TOOL, build_agent, build_model, message_text
 from slu_hpc_rag.answers import AnswerRecord, AnswerStore, PostgresAnswerStore
-from slu_hpc_rag.citations import SourcesFilter, cited_sources, without_uncited_sources
+from slu_hpc_rag.citations import SourcesFilter, cited_sources, without_sources
 from slu_hpc_rag.config import get_settings
 from slu_hpc_rag.stream import done, error, token
 from slu_hpc_rag.tools.search_docs import search_docs
@@ -148,7 +148,7 @@ def create_app(agent=None, store: AnswerStore | None = None) -> FastAPI:
             answer_id = await answers.save(
                 AnswerRecord(
                     question=question,
-                    answer=without_uncited_sources(run.answer),
+                    answer=without_sources(run.answer),
                     model=settings.chat_model,
                     latency_ms=round((time.perf_counter() - started) * 1000),
                     sources=sources,

@@ -102,7 +102,11 @@ The agent's `search_docs` tool (`slu_hpc_rag/tools/search_docs.py`) gives the
 model numbered results (`[n] title — heading`, URL, text) and returns each
 result as `chunk.model_dump()`; the API lists each page once as the sources
 shown with the answer. Numbers continue across the searches for one question,
-so `[n]` is always the n-th source. With no results it says
+so `[n]` is always the n-th source. The pages an answer cites, sent in `done`,
+are its Sources list. If the model ends its answer with its own list anyway (a
+Sources heading followed only by `[n] …` entries or bare links), that list is
+dropped from the stream and the saved answer. Anything else stays, even right
+after a Sources line, like steps or a sentence with a link in it. With no results it says
 `No relevant documentation found.` The agent must search before it answers,
 runs at most 3 searches per question, and after 5 model calls without an
 answer replies that it couldn't answer and to contact SLU Research Computing.

@@ -124,6 +124,7 @@ def test_agent_runs_one_tool_call_per_turn(scripted_model):
 def test_system_prompt_demands_citations_and_honesty():
     assert "Cite" in SYSTEM_PROMPT
     assert "Research Computing" in SYSTEM_PROMPT
+    assert "Don't write a Sources list" in SYSTEM_PROMPT  # the API lists the cited pages
 
 
 def test_answer_text_handles_content_blocks():

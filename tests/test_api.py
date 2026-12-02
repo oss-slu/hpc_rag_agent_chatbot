@@ -241,7 +241,9 @@ STUB = Chunk(
     body="Batch jobs > Submit\n\nSubmit with sbatch.",
     score=0.5,
 )
+# The model's reply. Its Sources list is dropped: done's sources are the only list.
 CITED = "Submit with `sbatch` [1].\n\nSources\n[1] Batch jobs: https://example.edu/batch/"
+CITED_ANSWER = "Submit with `sbatch` [1]."
 BLOCKED = "Tool call limit exceeded"  # start of the limit's error ToolMessage
 
 
@@ -274,13 +276,13 @@ def test_question_is_answered_from_a_search(monkeypatch):
     client, model, asked = docs_app(monkeypatch, searching(1), CITED, store=store)
     _, evs = ask(client)
     assert asked == ["query 1"]
-    assert answer_of(evs) == CITED
-    assert "https://example.edu/batch/" in answer_of(evs)
+    assert answer_of(evs) == CITED_ANSWER
+    assert "https://example.edu/batch/" not in answer_of(evs)
     assert evs[-1]["sources"] == [
         {"title": "Batch jobs", "url": "https://example.edu/batch/", "number": 1}
     ]
     assert model.tool_choices == ["search_docs", None]  # only the first call is forced
-    assert store.answers[UUID(evs[-1]["answer_id"])].answer == CITED
+    assert store.answers[UUID(evs[-1]["answer_id"])].answer == CITED_ANSWER
 
 
 def test_searches_stop_at_three_and_the_model_still_answers(monkeypatch):
@@ -289,11 +291,11 @@ def test_searches_stop_at_three_and_the_model_still_answers(monkeypatch):
     client, model, asked = docs_app(monkeypatch, *replies, CITED, store=store)
     _, evs = ask(client)
     assert asked == ["query 1", "query 2", "query 3"]  # the 4th was blocked
-    assert answer_of(evs) == CITED
+    assert answer_of(evs) == CITED_ANSWER
     assert evs[-1]["type"] == "done"
     assert BLOCKED not in json.dumps(evs)
     saved = store.answers[UUID(evs[-1]["answer_id"])]
-    assert saved.answer == CITED
+    assert saved.answer == CITED_ANSWER
     assert len(saved.tool_calls) == 4
 
 
@@ -330,6 +332,29 @@ def test_an_answer_that_cites_nothing_gets_no_sources(monkeypatch):
     assert evs[-1]["sources"] == []
     saved = store.answers[UUID(evs[-1]["answer_id"])]
     assert (saved.answer, saved.sources) == (NOT_FOUND, [])
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        "Use these steps [1].\n\nSource: the batch documentation [1].\n\n"
+        "1. Save job.sh.\n2. Run sbatch job.sh.",
+        "Use these steps [1].\n\nSource: https://example.edu/batch\n\n"
+        "1. Download the template from https://example.edu/template.sh\n"
+        "2. Submit it as described in [the batch guide](https://example.edu/submit)",
+        "Submit it with sbatch [1].\n\nSource: https://example.edu/batch\n\n"
+        "If the job stays pending, check the reasons at https://example.edu/pending",
+    ],
+    ids=["steps", "steps-with-links", "prose-with-a-link"],
+)
+def test_answer_text_after_a_sources_line_is_streamed_and_saved(monkeypatch, steps):
+    # Only a trailing list of references is dropped, never answer content.
+    store = MemoryAnswerStore()
+    client, _, _ = docs_app(monkeypatch, searching(1), steps, store=store)
+    _, evs = ask(client)
+    assert answer_of(evs) == steps
+    assert [s["number"] for s in evs[-1]["sources"]] == [1]
+    assert store.answers[UUID(evs[-1]["answer_id"])].answer == steps
 
 
 @pytest.mark.parametrize(
