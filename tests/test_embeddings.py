@@ -150,6 +150,16 @@ def test_local_server_needs_no_key():
     assert client.api_key == "not-needed"
 
 
-def test_missing_key_for_a_hosted_api_is_reported():
-    with pytest.raises(EmbeddingError, match="client"):
-        make_client(Settings())
+@pytest.mark.parametrize("openai_key_in_env", [True, False], ids=["env-key", "no-key"])
+def test_needs_a_server_url(monkeypatch, openai_key_in_env):
+    # Without a URL the OpenAI client would fall back to api.openai.com and
+    # send every chunk of the docs there.
+    if openai_key_in_env:
+        monkeypatch.setenv("OPENAI_API_KEY", "synthetic-openai-key")
+    created = []
+    monkeypatch.setattr(embeddings, "OpenAI", lambda **kwargs: created.append(kwargs))
+    with pytest.raises(EmbeddingError, match="EMBEDDING_BASE_URL is not set"):
+        embed(TEXTS, settings=SETTINGS)
+    with pytest.raises(EmbeddingError, match="EMBEDDING_BASE_URL is not set"):
+        make_client(Settings(embedding_api_key="k"))
+    assert created == []
