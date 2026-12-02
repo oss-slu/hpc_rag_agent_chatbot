@@ -90,11 +90,11 @@ Settings come from environment variables or `.env`. See
 | `ANTHROPIC_API_KEY` | none (required for Claude models) |
 | `DATABASE_URL`      | `postgresql://hpc:hpc@localhost:5432/hpc_rag` |
 | `CHAT_MODEL`        | `anthropic:claude-sonnet-5-5`; `openai:<model>` for an OpenAI-compatible server |
-| `LLM_BASE_URL`      | none; the OpenAI-compatible server's URL for `openai:` models (an error with Claude) |
+| `LLM_BASE_URL`      | none; the OpenAI-compatible server's URL, required for `openai:` models (an error with Claude) |
 | `LLM_API_KEY`       | none; only for an OpenAI-compatible server that needs a key |
 | `CORS_ORIGINS`      | none (CORS disabled)             |
 | `TEMPERATURE`       | none (provider default; Claude Sonnet 5.5+ accepts no other value) |
-| `EMBEDDING_MODEL`   | none (not decided yet). The name the server knows it by |
+| `EMBEDDING_MODEL`   | none (not decided yet). The name the server knows it by, e.g. `embed` (no `openai:` prefix) |
 | `EMBEDDING_BASE_URL`| none (OpenAI's API); the OpenAI-compatible embeddings server's URL |
 
 Local data (`data/`, `eval/data/`, `eval/results/`) is git-ignored; never

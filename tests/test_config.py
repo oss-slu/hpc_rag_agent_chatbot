@@ -19,11 +19,11 @@ def test_env_overrides(monkeypatch):
 def test_deployment_settings_from_env(monkeypatch):
     monkeypatch.setenv("CHAT_MODEL", "openai:served-model")
     monkeypatch.setenv("LLM_BASE_URL", "http://localhost:8001/v1")
-    monkeypatch.setenv("EMBEDDING_MODEL", "openai:embedder")
+    monkeypatch.setenv("EMBEDDING_MODEL", "embedder")  # a plain name, no "openai:" prefix
     monkeypatch.setenv("EMBEDDING_BASE_URL", "http://localhost:8002/v1")
     s = get_settings()
     assert (s.chat_model, s.llm_base_url) == ("openai:served-model", "http://localhost:8001/v1")
     assert (s.embedding_model, s.embedding_base_url) == (
-        "openai:embedder",
+        "embedder",
         "http://localhost:8002/v1",
     )

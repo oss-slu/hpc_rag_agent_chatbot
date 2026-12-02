@@ -36,6 +36,9 @@ def build_model(settings: Settings) -> BaseChatModel:
     if settings.chat_model.startswith("anthropic:") and settings.llm_base_url:
         # The Anthropic client would send the Anthropic key to that server.
         raise ValueError("LLM_BASE_URL is only for openai: models; unset it to use Claude.")
+    if settings.chat_model.startswith("openai:") and not settings.llm_base_url:
+        # Without a URL the OpenAI client falls back to api.openai.com.
+        raise ValueError("Set LLM_BASE_URL for openai: models (the gateway or vLLM URL).")
     options: dict = {"base_url": settings.llm_base_url or None}
     if settings.temperature is not None:
         options["temperature"] = settings.temperature
