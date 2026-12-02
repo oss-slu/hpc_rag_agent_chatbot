@@ -58,11 +58,24 @@ def test_bad_status_is_a_friendly_error(status):
 
 
 @pytest.mark.parametrize(
-    "body", [stream.token("cut off"), "data: {not json}\n\n", 'data: {"type": "token"}\n\n']
+    "body",
+    [
+        stream.token("cut off"),
+        "data: {not json}\n\n",
+        'data: {"type": "token"}\n\n',
+        "data: []\n\n",  # JSON, but not an event
+        'data: {"type": "token", "text": 1}\n\n',  # text that isn't text
+    ],
 )
 def test_truncated_or_malformed_stream_is_an_error(body):
     _, answer = ask(client(lambda r: sse(body)))
     assert answer.error == stream.UNAVAILABLE
+
+
+def test_sources_without_title_or_url_are_skipped():
+    sources = [{}, {"title": "No link"}, {"url": "https://example.edu/x"}, "oops", *SOURCES]
+    _, answer = ask(client(lambda r: sse(stream.token("Hi") + stream.done("id-1", sources))))
+    assert answer.sources == SOURCES and answer.error is None
 
 
 def test_fake_mode_needs_no_api():

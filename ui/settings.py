@@ -23,6 +23,6 @@ EXAMPLE_QUESTIONS = [
 ]
 
 ASSETS = Path(__file__).parent / "assets"
-LOGO = str(ASSETS / "billibot.png")  # 256px copy of logo/
+LOGO = str(ASSETS / "billibot.png")  # 256px, for the sidebar and welcome screen
 SMALL_LOGO = ASSETS / "billibot-small.png"  # 64px copy, for the prompt box
 LOGO_BACKGROUND = "#E6EEF9"  # light SLU blue circle behind the logo

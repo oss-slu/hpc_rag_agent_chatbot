@@ -63,7 +63,8 @@ class EventParser:
         self._data: list[str] = []
 
     def feed(self, text: str) -> list[dict[str, Any]]:
-        self._buffer += text.replace("\r\n", "\n")
+        # Normalize after joining, so a "\r\n" split across two reads is caught.
+        self._buffer = (self._buffer + text).replace("\r\n", "\n")
         events = []
         *lines, self._buffer = self._buffer.split("\n")
         for line in lines:

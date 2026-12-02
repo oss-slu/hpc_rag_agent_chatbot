@@ -57,7 +57,13 @@ class Client:
                     yield event["text"]
                 elif kind == "done":
                     answer.answer_id = event["answer_id"]
-                    answer.sources = event.get("sources", [])
+                    # Keep only sources the page can show; one bad source would
+                    # otherwise break the page each time the chat is drawn.
+                    answer.sources = [
+                        source
+                        for source in event.get("sources", [])
+                        if isinstance(source, dict) and source.get("title") and source.get("url")
+                    ]
                     answer.findings = event.get("findings", [])
                     return
                 elif kind == "error":
@@ -67,7 +73,9 @@ class Client:
             log.warning("asking the API failed: %r", exc)
             answer.error = API_DOWN
             return
-        except (ValueError, KeyError) as exc:  # malformed event
+        # A malformed event: bad JSON or a missing field (ValueError, KeyError),
+        # or JSON of the wrong shape, like data: [] (AttributeError, TypeError).
+        except (ValueError, KeyError, AttributeError, TypeError) as exc:
             log.warning("bad event from the API: %r", exc)
             answer.error = UNAVAILABLE
             return
