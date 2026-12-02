@@ -3,7 +3,6 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from slu_hpc_rag import retrieval
 from slu_hpc_rag.contracts import Chunk, Finding
 from slu_hpc_rag.tools.slurm_check import check_script
 
@@ -59,16 +58,6 @@ def test_finding_line_can_be_left_out():
 def test_contracts_are_immutable():
     with pytest.raises(ValidationError):
         CHUNK.score = 1.0
-
-
-def test_search_stub_returns_complete_chunks():
-    results = retrieval.search("anything")
-    assert results and all(isinstance(c, Chunk) for c in results)
-    for chunk in results:
-        assert all(value not in ("", None) for value in chunk.model_dump().values())
-        assert chunk.url.startswith("https://example.edu/")  # never real SLU data
-    assert [c.score for c in results] == sorted((c.score for c in results), reverse=True)
-    assert len(retrieval.search("anything", k=1)) == 1
 
 
 def test_slurm_check_stub_finds_nothing():

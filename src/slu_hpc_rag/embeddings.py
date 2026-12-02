@@ -7,6 +7,10 @@ client fall back to OpenAI's API, and the docs must not go there. Every reply
 is checked against EMBEDDING_DIMENSIONS, because a server that ignores the
 ``dimensions`` parameter returns the model's full size and those vectors must
 never reach the database.
+
+``embed`` is for documents, which are embedded as they are. ``embed_query``
+is for search queries: some models (e.g. Qwen3-Embedding) want an instruction
+in front of queries only, set with EMBEDDING_QUERY_PREFIX.
 """
 
 import math
@@ -48,6 +52,14 @@ def embed(
             raise EmbeddingError(f"embedding request failed: {err}") from err
         vectors += _checked(reply.data, len(batch), settings.embedding_dimensions, start)
     return vectors
+
+
+def embed_query(
+    query: str, *, settings: Settings | None = None, client: Any = None
+) -> list[float]:
+    """The vector for a search query, with EMBEDDING_QUERY_PREFIX in front."""
+    settings = settings or get_settings()
+    return embed([settings.embedding_query_prefix + query], settings=settings, client=client)[0]
 
 
 def make_client(settings: Settings) -> OpenAI:

@@ -70,6 +70,41 @@ and listed in a warning; a snapshot with no text at all is refused. If two
 refreshes run at the same time, their database replacements run one after
 the other; embedding can overlap.
 
+### Search
+
+`retrieval.search(query, k=8)` returns the `k` most relevant chunks
+(`contracts.Chunk`), best first. One SQL query runs two searches:
+
+- the 20 chunks nearest the query's embedding (cosine distance, `<=>`), and
+- the 20 best full-text matches (`websearch_to_tsquery`, same `english`
+  configuration as the index), which catch exact flags and names.
+
+The two rankings are merged with reciprocal rank fusion,
+`score = sum(1 / (60 + rank))`, and chunks from the cluster's own docs
+(`source = 'libra'`) are boosted ×1.2. If no chunk matches the words and the
+nearest one has a cosine similarity below 0.3, the result is empty.
+
+The first search in a process checks that the index was built with
+`EMBEDDING_MODEL` (`documents.embedding_model`). If it was built with another
+model, or with more than one, search fails with an error asking you to rebuild
+the index with `make refresh`. An empty index just finds nothing. The check
+runs once per process, so restart the API after changing `EMBEDDING_MODEL`
+(or after rebuilding the index with another model).
+
+The query is embedded with `EMBEDDING_QUERY_PREFIX` in front (documents never
+get it). Qwen3-Embedding, for example, wants an instruction there:
+
+```sh
+EMBEDDING_QUERY_PREFIX="Instruct: Given a question about using an HPC cluster, retrieve documentation passages that answer it\nQuery: "
+```
+
+The agent's `search_docs` tool (`slu_hpc_rag/tools/search_docs.py`) gives the
+model numbered results (`[n] title — heading`, URL, text) and returns each
+result as `chunk.model_dump()`; the API lists each page once as the sources
+shown with the answer. Numbers continue across the searches for one question,
+so `[n]` is always the n-th source. With no results it says
+`No relevant documentation found.`
+
 ## Chat UI
 
 A Streamlit chat page in `ui/` that streams answers from `/ask`, lists the
@@ -124,6 +159,7 @@ Settings come from environment variables or `.env`. See
 | `EMBEDDING_MODEL`   | none (not decided yet; required by `make refresh`). The name the server knows it by, e.g. `embed` (no `openai:` prefix) |
 | `EMBEDDING_BASE_URL`| none; the OpenAI-compatible embeddings server's URL. Required by `make refresh` (never falls back to OpenAI's API) |
 | `EMBEDDING_API_KEY` | none; only for a server that needs a key |
+| `EMBEDDING_QUERY_PREFIX` | none; put in front of search queries only (e.g. Qwen3's `Instruct: …\nQuery: `) |
 | `EMBEDDING_DIMENSIONS` | `1024`; always sent as `dimensions` and checked on every vector. Must match the database's vector column |
 
 Local data (`data/`, `eval/data/`, `eval/results/`) is git-ignored; never

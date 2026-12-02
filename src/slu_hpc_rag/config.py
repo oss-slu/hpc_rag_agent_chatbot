@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     embedding_model: str = ""
     embedding_base_url: str = ""
     embedding_api_key: str = ""
+    # Put in front of search queries only (never documents), for models that
+    # want an instruction there, e.g. Qwen3-Embedding: "Instruct: <task>\nQuery: ".
+    embedding_query_prefix: str = ""
     # Must match the chunks.embedding vector column.
     embedding_dimensions: int = 1024
     cors_origins: list[str] = []
