@@ -199,6 +199,17 @@ def test_claude_with_llm_base_url_from_env_is_refused(
     assert constructed == []
 
 
+@pytest.mark.parametrize("openai_key_in_env", [True, False], ids=["env-key", "no-key"])
+def test_openai_model_without_llm_base_url_is_refused(monkeypatch, constructed, openai_key_in_env):
+    # Without a URL the OpenAI client would fall back to api.openai.com.
+    if openai_key_in_env:
+        monkeypatch.setenv("OPENAI_API_KEY", "synthetic-openai-key")
+    monkeypatch.setenv("CHAT_MODEL", "openai:chat")
+    with pytest.raises(ValueError, match="Set LLM_BASE_URL for openai: models"):
+        build_model(get_settings())
+    assert constructed == []
+
+
 def test_build_model_needs_no_key_for_a_local_server():
     settings = Settings(chat_model="openai:served-model", llm_base_url="http://localhost:8001/v1")
     model = build_model(settings)

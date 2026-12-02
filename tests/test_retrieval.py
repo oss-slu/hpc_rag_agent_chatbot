@@ -1,11 +1,12 @@
 import math
+import re
 import statistics
 import time
 
 import psycopg
 import pytest
 
-from slu_hpc_rag import db
+from slu_hpc_rag import db, retrieval
 from slu_hpc_rag.config import Settings
 from slu_hpc_rag.contracts import Chunk
 from slu_hpc_rag.embeddings import EmbeddingError
@@ -25,6 +26,12 @@ def ids(chunks: list[Chunk]) -> list[str]:
 
 def never_called(text):
     raise AssertionError("the query should not be embedded")
+
+
+@pytest.fixture(autouse=True)
+def fresh_process(monkeypatch):
+    """Every test starts as if the process had never checked the index."""
+    monkeypatch.setattr(retrieval, "_checked_index_models", set())
 
 
 # --- fusion (no database) ---
@@ -102,15 +109,25 @@ def test_undefined_similarity_is_never_close_enough():
 
 
 class RecordingConnection:
-    def __init__(self):
-        self.params = None
+    """Answers the index-model check with ``models`` and every search with no rows."""
 
-    def execute(self, sql, params):
-        self.params = params
+    def __init__(self, *models):
+        self.params = None
+        self.models = [(m,) for m in models]
+        self.model_checks = 0
+        self.rows = []
+
+    def execute(self, sql, params=None):
+        if "embedding_model" in sql:
+            self.model_checks += 1
+            self.rows = self.models
+        else:
+            self.params = params
+            self.rows = []
         return self
 
     def fetchall(self):
-        return []
+        return self.rows
 
 
 @pytest.mark.parametrize("query, k", [("", 8), ("   \n", 8), ("sbatch", 0)])
@@ -130,6 +147,43 @@ def test_query_parameters():
     assert conn.params["text"] == "sbatch  N 2   time=1:00 x-y"  # dashes would mean NOT
     assert conn.params["embedding"] == "[" + ",".join(["0.5"] * 1024) + "]"
     assert conn.params["pool"] == 20
+
+
+def search_with(conn, settings=SETTINGS):
+    return search("x", settings=settings, embed_query=lambda t: [0.5] * 1024, conn=conn)
+
+
+def test_index_built_with_another_model_is_refused():
+    message = (
+        "index was built with 'other-embedder', but queries use "
+        "EMBEDDING_MODEL='fake-embedder'; rebuild it with `make refresh`"
+    )
+    with pytest.raises(EmbeddingError, match=re.escape(message)):
+        search_with(RecordingConnection("other-embedder"))
+
+
+def test_index_built_with_more_than_one_model_is_refused():
+    conn = RecordingConnection("fake-embedder", "other-embedder")
+    with pytest.raises(EmbeddingError, match=r"more than one model \('fake-embedder', 'other"):
+        search_with(conn)
+
+
+def test_index_model_is_checked_once_per_process():
+    conn = RecordingConnection("fake-embedder")
+    search_with(conn)
+    search_with(conn)
+    assert conn.model_checks == 1
+    # Another model (e.g. a test with other settings) is checked on its own.
+    with pytest.raises(EmbeddingError, match="rebuild it"):
+        search_with(conn, Settings(embedding_model="other-embedder"))
+
+
+def test_empty_index_is_not_a_mismatch_and_is_checked_again():
+    conn = RecordingConnection()
+    assert search_with(conn) == []
+    conn.models = [("other-embedder",)]  # make refresh ran with another model meanwhile
+    with pytest.raises(EmbeddingError, match="rebuild it"):
+        search_with(conn)
 
 
 # One of each kind: a flag, a flag after punctuation, a long flag, a dash
@@ -288,6 +342,19 @@ def test_results_have_every_field_set(index):
     for chunk in chunks:
         assert all(getattr(chunk, field) not in (None, "") for field in Chunk.model_fields)
     assert [c.score for c in chunks] == sorted((c.score for c in chunks), reverse=True)
+
+
+@pytest.mark.db
+def test_index_of_another_model_is_refused(index):
+    with pytest.raises(EmbeddingError, match="built with 'fake-embedder'.*make refresh"):
+        find(index.model_copy(update={"embedding_model": "other-embedder"}), "x", axis((0, 1)))
+
+
+@pytest.mark.db
+def test_empty_index_finds_nothing_without_a_mismatch(database_url):
+    db.migrate(database_url)
+    settings = Settings(database_url=database_url, embedding_model="any-embedder")
+    assert find(settings, "widgets", axis((0, 1))) == []
 
 
 @pytest.mark.db
