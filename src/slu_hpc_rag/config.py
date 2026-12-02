@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     # The name the server knows the model by, e.g. "embed" (no "openai:" prefix).
     embedding_model: str = ""
     embedding_base_url: str = ""
+    embedding_api_key: str = ""
+    # Must match the chunks.embedding vector column.
+    embedding_dimensions: int = 1024
     cors_origins: list[str] = []
 
 
