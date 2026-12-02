@@ -16,5 +16,5 @@ dist/
 # Personal notes and planning docs stay local
 docs/
 notes/
-eval/data/
-eval/results/
+/eval/data/
+/eval/results/
