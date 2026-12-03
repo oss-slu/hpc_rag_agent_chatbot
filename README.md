@@ -48,6 +48,13 @@ make ui        # against the API at API_URL (default http://localhost:8000)
 
 Open http://localhost:8501. To build the image: `docker build -f ui/Dockerfile .`
 
+## Project website
+
+`docs/index.html` is a plain-language page explaining the project for people
+who don't use the cluster. It's a single static file with no build step.
+Run `make site` and open http://localhost:8080. It lives in `docs/` because GitHub
+Pages can only publish a branch's top level or that folder.
+
 ## API
 
 | Method | Path        | Request                                         | Response |

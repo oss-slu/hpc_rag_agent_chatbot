@@ -1,5 +1,5 @@
 # Run `make` with no target to list commands.
-.PHONY: list setup check fmt test test-all db db-stop migrate serve ui ui-fake image up down
+.PHONY: list setup check fmt test test-all db db-stop migrate serve ui ui-fake site image up down
 
 list:
 	@awk -F':.*# ' '/^[a-z-]+:.*# /{printf "  %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -39,6 +39,9 @@ ui: # run the chat UI on :8501 against the API at API_URL (default localhost:800
 
 ui-fake: # run the chat UI with made-up answers; no API needed
 	FAKE_API=1 uv run --group ui streamlit run ui/app.py
+
+site: # serve the project website on :8080
+	uv run python -m http.server 8080 --bind 127.0.0.1 --directory docs
 
 image: # build the Docker image
 	docker compose build app
