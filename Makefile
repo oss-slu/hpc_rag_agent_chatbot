@@ -41,7 +41,7 @@ ui-fake: # run the chat UI with made-up answers; no API needed
 	FAKE_API=1 uv run --group ui streamlit run ui/app.py
 
 site: # serve the project website on :8080
-	uv run python -m http.server 8080 --bind 127.0.0.1 --directory site
+	uv run python -m http.server 8080 --bind 127.0.0.1 --directory docs
 
 image: # build the Docker image
 	docker compose build app
