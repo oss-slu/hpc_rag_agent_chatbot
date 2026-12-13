@@ -14,5 +14,7 @@ dist/
 /data/
 *.zip
 # Personal notes and planning docs stay local (top-level folders only)
-/docs/
+# The one exception is the project website, which GitHub Pages publishes from docs/.
+/docs/*
+!/docs/index.html
 /notes/
