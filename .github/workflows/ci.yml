@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: No SLU docs, snapshots, data or secrets in this public repo
         run: bash scripts/check-no-slu-data.sh
 
@@ -40,8 +40,8 @@ jobs:
     env:
       TEST_DATABASE_URL: postgresql://hpc:hpc@localhost:5432/hpc_rag_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           version: "0.13.x"  # --no-build with our own (editable) project needs uv 0.13+
@@ -59,7 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: API image
         run: docker build -t slu-hpc-rag:ci .
       - name: Chat UI image
